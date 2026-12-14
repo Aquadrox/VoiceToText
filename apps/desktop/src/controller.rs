@@ -399,6 +399,7 @@ fn run(
         .with_styles(&config.styles)
         .with_voice_commands(config.dictation.voice_commands)
         .with_audio_enhance(config.audio.enhance)
+        .with_source_language(&config.asr.language)
         .with_translator(model::build_translator(&paths.models_dir))
         .with_translation_engine(config.translation.engine);
     if !config.replacements.is_empty() {

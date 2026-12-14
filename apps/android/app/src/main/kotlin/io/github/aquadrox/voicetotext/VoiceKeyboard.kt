@@ -366,7 +366,7 @@ class VoiceKeyboard : InputMethodService() {
                 if (length > 0) connection.deleteSurroundingText(length, 0)
                 lastInserted = pieces.total
             } else {
-                val before = connection.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+                val before = connection.getTextBeforeCursor(LiveLogic.BEFORE_CHARS, 0)?.toString().orEmpty()
                 val text = LiveLogic.spaced(before, action.text, pieces.isEmpty)
                 connection.commitText(text, 1)
                 pieces.added(text.length)
@@ -459,12 +459,8 @@ class VoiceKeyboard : InputMethodService() {
                 val text = result.optString("text")
                 // Une espace entre deux dictées, pas en début de champ ; une
                 // consigne remplace la sélection telle quelle.
-                val before = connection?.getTextBeforeCursor(1, 0)?.toString().orEmpty()
-                val spaced = if (kind != Native.COMMAND && before.isNotEmpty() && !before.last().isWhitespace()) {
-                    " $text"
-                } else {
-                    text
-                }
+                val before = connection?.getTextBeforeCursor(LiveLogic.BEFORE_CHARS, 0)?.toString().orEmpty()
+                val spaced = if (kind != Native.COMMAND) LiveLogic.withLeadingSpace(before, text) else text
                 connection?.commitText(spaced, 1)
                 lastInserted = spaced.length
                 val summary = Dictation.summary(result)

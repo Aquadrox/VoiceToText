@@ -624,9 +624,16 @@ class BubbleService : AccessibilityService() {
         return false
     }
 
-    /** Texte réel du champ (sans l'indication grisée d'un champ vide). */
-    private fun content(node: AccessibilityNodeInfo): String =
-        if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+    /**
+     * Texte réel du champ (sans l'indication grisée d'un champ vide). Des
+     * applications (pages web, écrans non standard) donnent l'indication
+     * comme texte sans la signaler : la dictée la suivait, avec une espace.
+     */
+    private fun content(node: AccessibilityNodeInfo): String {
+        val text = node.text?.toString().orEmpty()
+        val hint = node.hintText?.toString().orEmpty()
+        return if (node.isShowingHintText || (hint.isNotEmpty() && text == hint)) "" else text
+    }
 
     /** Sélection (ou curseur) ; fin du champ si l'application ne la donne pas. */
     private fun range(node: AccessibilityNodeInfo, text: String): Pair<Int, Int> {
@@ -656,7 +663,7 @@ class BubbleService : AccessibilityService() {
         val current = content(node)
         val (start, end) = range(node, current)
         val before = current.substring(0, start)
-        val piece = if (spaced && before.isNotEmpty() && !before.last().isWhitespace()) " $text" else text
+        val piece = if (spaced) LiveLogic.withLeadingSpace(before, text) else text
         val plain = node.className?.toString() == "android.widget.EditText"
         if (plain && !store.bubblePaste && setText(node, before + piece + current.substring(end), start + piece.length)) {
             return piece.length

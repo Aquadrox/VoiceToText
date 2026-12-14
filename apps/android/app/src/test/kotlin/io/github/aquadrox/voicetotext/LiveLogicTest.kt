@@ -92,6 +92,26 @@ class LiveLogicTest {
     }
 
     @Test
+    fun noLeadingSpaceInAFieldThatOnlyLooksEmpty() {
+        // Éditeurs riches : caractères invisibles dans un champ vide.
+        assertEquals("Bonjour.", LiveLogic.withLeadingSpace("\u200B", "Bonjour."))
+        assertEquals("Bonjour.", LiveLogic.withLeadingSpace("\uFEFF\u200B", "Bonjour."))
+        assertEquals(" Bonjour.", LiveLogic.withLeadingSpace("mot\u200B", "Bonjour."))
+        assertEquals("Bonjour.", LiveLogic.spaced("\u200B", "Bonjour.", first = true))
+    }
+
+    @Test
+    fun noLeadingSpaceAfterAnApostropheOrBeforePunctuation() {
+        assertEquals("ami", LiveLogic.withLeadingSpace("l'", "ami"))
+        assertEquals("ami", LiveLogic.withLeadingSpace("l’", "ami"))
+        assertEquals("voir", LiveLogic.withLeadingSpace("(", "voir"))
+        assertEquals(", puis", LiveLogic.withLeadingSpace("mot", ", puis"))
+        assertEquals("Suite.", LiveLogic.withLeadingSpace("fin.\n", "Suite."))
+        assertEquals(" Suite.", LiveLogic.withLeadingSpace("fin.", "Suite."))
+        assertEquals("", LiveLogic.withLeadingSpace("mot", ""))
+    }
+
+    @Test
     fun piecesUndoTheLastOneThenTheWholeDictationIsKnown() {
         val pieces = LivePieces()
         assertTrue(pieces.isEmpty)
