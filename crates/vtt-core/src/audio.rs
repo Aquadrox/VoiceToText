@@ -57,6 +57,96 @@ pub fn is_silent(samples: &[f32], sample_rate: u32, threshold: f32) -> bool {
     })
 }
 
+/// Durée d'une fenêtre d'analyse de [`detect_speech`].
+const SPEECH_FRAME_MS: u64 = 30;
+
+/// Une fenêtre compte comme de la voix si son niveau atteint au moins 10 %
+/// (-20 dB) du niveau de référence.
+const VOICE_RATIO: f32 = 0.1;
+
+/// Le silence de début et de fin est coupé sous 3 % (-30 dB) du niveau de
+/// référence : marge pour les consonnes douces en fin de mot.
+const TRIM_RATIO: f32 = 0.03;
+
+/// Silence gardé de part et d'autre de la parole après la coupe.
+const TRIM_PAD_MS: u64 = 300;
+
+/// Parole trouvée dans un enregistrement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Speech {
+    /// Premier échantillon à garder (silence de début coupé, marge comprise).
+    pub start: usize,
+    /// Fin (exclue) des échantillons à garder (silence de fin coupé).
+    pub end: usize,
+    /// Durée cumulée des fenêtres de voix, en millisecondes.
+    pub voiced_ms: u64,
+}
+
+/// Niveau RMS de chaque fenêtre de 30 ms.
+fn frame_levels(samples: &[f32], sample_rate: u32) -> Vec<f32> {
+    let frame = (sample_rate as usize * SPEECH_FRAME_MS as usize / 1000).max(1);
+    samples.chunks(frame).map(rms).collect()
+}
+
+/// Niveau de la voix dans un enregistrement : le 90ᵉ centile des fenêtres
+/// au-dessus de `floor` (un claquement isolé ne le fausse pas) ; 0 si tout
+/// est sous `floor`.
+pub fn speech_level(samples: &[f32], sample_rate: u32, floor: f32) -> f32 {
+    let mut levels: Vec<f32> = frame_levels(samples, sample_rate)
+        .into_iter()
+        .filter(|&l| l >= floor)
+        .collect();
+    if levels.is_empty() {
+        return 0.0;
+    }
+    levels.sort_by(f32::total_cmp);
+    levels[(levels.len() - 1) * 9 / 10]
+}
+
+/// Cherche la parole dans `samples` : `None` si aucune fenêtre n'atteint
+/// `floor` (silence).
+///
+/// `reference` : niveau de la voix de l'utilisateur s'il est déjà connu
+/// (tranches précédentes d'une dictée longue) ; sinon le niveau le plus fort
+/// de l'enregistrement. Un toucher d'écran ou un souffle ne fait que quelques
+/// fenêtres au-dessus de ce seuil, une syllabe prononcée bien davantage :
+/// c'est ce qui les distingue (`voiced_ms`). Whisper et Parakeet, eux,
+/// inventent un « Merci. » ou un « Yeah. » sur ces bruits.
+pub fn detect_speech(
+    samples: &[f32],
+    sample_rate: u32,
+    floor: f32,
+    reference: Option<f32>,
+) -> Option<Speech> {
+    let levels = frame_levels(samples, sample_rate);
+    let peak = levels.iter().copied().fold(0.0, f32::max);
+    if peak < floor {
+        return None;
+    }
+    let reference = reference.filter(|&r| r > 0.0).unwrap_or(peak);
+    let voice = (reference * VOICE_RATIO).max(floor);
+    let trim = (reference * TRIM_RATIO).max(floor);
+    let voiced = levels.iter().filter(|&&l| l >= voice).count() as u64;
+
+    let frame = (sample_rate as usize * SPEECH_FRAME_MS as usize / 1000).max(1);
+    let pad = (sample_rate as u64 * TRIM_PAD_MS / 1000) as usize;
+    let (start, end) = match (
+        levels.iter().position(|&l| l >= trim),
+        levels.iter().rposition(|&l| l >= trim),
+    ) {
+        (Some(first), Some(last)) => (
+            (first * frame).saturating_sub(pad),
+            ((last + 1) * frame + pad).min(samples.len()),
+        ),
+        _ => (0, samples.len()),
+    };
+    Some(Speech {
+        start,
+        end,
+        voiced_ms: voiced * SPEECH_FRAME_MS,
+    })
+}
+
 /// Niveau affiché par la pastille, entre 0 et 1, d'après le RMS d'un bloc :
 /// -50 dBFS (silence) → 0, -8 dBFS (voix forte) → 1.
 pub fn meter_level(rms: f32) -> f32 {
@@ -299,6 +389,61 @@ mod tests {
         let mut speech = vec![0.0; 16_000];
         speech[8_000..8_480].fill(0.2);
         assert!(!is_silent(&speech, 16_000, 0.005));
+    }
+
+    /// Toucher de l'écran : un claquement de 40 ms au milieu du silence.
+    fn tap() -> Vec<f32> {
+        let mut samples = vec![0.0005; 16_000];
+        for (i, s) in samples[8_000..8_640].iter_mut().enumerate() {
+            *s = if i % 2 == 0 { 0.6 } else { -0.6 };
+        }
+        samples
+    }
+
+    #[test]
+    fn a_tap_is_not_speech() {
+        let speech = detect_speech(&tap(), 16_000, 0.005, None).expect("pas du silence");
+        assert!(speech.voiced_ms < 150, "{} ms", speech.voiced_ms);
+        assert_eq!(
+            detect_speech(&vec![0.001; 16_000], 16_000, 0.005, None),
+            None
+        );
+    }
+
+    #[test]
+    fn speech_is_found_and_silence_trimmed() {
+        // 0,5 s de silence, 1 s de voix, 2 s de silence.
+        let mut samples = vec![0.0; 8_000];
+        samples.extend((0..16_000).map(|i| if i % 2 == 0 { 0.2 } else { -0.2 }));
+        samples.extend(vec![0.0; 32_000]);
+        let speech = detect_speech(&samples, 16_000, 0.005, None).unwrap();
+        assert!(speech.voiced_ms >= 960, "{} ms", speech.voiced_ms);
+        // 300 ms gardées de part et d'autre (à une fenêtre de 30 ms près).
+        assert!((2_800..=3_400).contains(&speech.start), "{}", speech.start);
+        assert!((28_800..=29_400).contains(&speech.end), "{}", speech.end);
+    }
+
+    #[test]
+    fn a_breath_is_not_speech_at_the_users_voice_level() {
+        // Souffle de 0,5 s à -26 dB sous la voix (0,25) mesurée avant.
+        let breath: Vec<f32> = (0..8_000)
+            .map(|i| if i % 2 == 0 { 0.0125 } else { -0.0125 })
+            .collect();
+        let alone = detect_speech(&breath, 16_000, 0.005, None).unwrap();
+        assert!(alone.voiced_ms >= 150, "seul, il ressemble à de la voix");
+        let heard = detect_speech(&breath, 16_000, 0.005, Some(0.25)).unwrap();
+        assert_eq!(heard.voiced_ms, 0);
+    }
+
+    #[test]
+    fn speech_level_ignores_an_isolated_click() {
+        let mut samples: Vec<f32> = (0..16_000)
+            .map(|i| if i % 2 == 0 { 0.1 } else { -0.1 })
+            .collect();
+        samples[100..580].fill(0.9);
+        let level = speech_level(&samples, 16_000, 0.005);
+        assert!((level - 0.1).abs() < 0.01, "{level}");
+        assert_eq!(speech_level(&vec![0.0; 1_000], 16_000, 0.005), 0.0);
     }
 
     #[test]

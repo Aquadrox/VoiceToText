@@ -208,7 +208,8 @@ pub fn start(models_dir: &Path, history_file: &Path, toml: &str) -> Result<(), S
         .with_snippets(&config.snippets)
         .with_styles(&config.styles)
         .with_voice_commands(config.dictation.voice_commands)
-        .with_audio_enhance(config.audio.enhance);
+        .with_audio_enhance(config.audio.enhance)
+        .with_source_language(&config.asr.language);
     *engine = Some(Engine {
         pipeline,
         model: config.asr.model.clone(),

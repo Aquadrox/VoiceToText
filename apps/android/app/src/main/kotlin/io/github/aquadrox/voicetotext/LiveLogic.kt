@@ -118,19 +118,37 @@ object LiveLogic {
         }.filter { it.kind == "text" || it.kind == "undo" }
     }
 
+    /** Caractères lus avant le curseur pour décider de l'espace. */
+    const val BEFORE_CHARS = 8
+
+    /**
+     * Caractères invisibles que des éditeurs (pages web, messageries, éditeurs
+     * riches) laissent dans un champ qui paraît vide : sans eux, une dictée
+     * en début de champ commençait par une espace.
+     */
+    private const val INVISIBLE = "\u200B\u200C\u200D\u2060\uFEFF"
+
+    /**
+     * Texte à écrire pour une dictée insérée d'un coup ou pour le premier
+     * morceau d'une dictée : une espace devant seulement s'il suit un mot.
+     * Aucune en début de champ (caractères invisibles ignorés), après un
+     * blanc, une apostrophe ou une parenthèse ouvrante, ni devant une
+     * ponctuation qui s'attache au mot précédent.
+     */
+    fun withLeadingSpace(before: String, text: String): String {
+        val last = before.trimEnd { it in INVISIBLE }.lastOrNull() ?: return text
+        val first = text.firstOrNull() ?: return text
+        val glued = last.isWhitespace() || last in "'’([{" || first.isWhitespace() || first in ",.…)]}"
+        return if (glued) text else " $text"
+    }
+
     /**
      * Texte à écrire pour un morceau : le premier d'une dictée prend une
      * espace s'il suit un mot (comme une dictée insérée d'un coup) ; les
      * suivants arrivent avec leur séparateur, mis par le moteur.
      */
     fun spaced(before: String, text: String, first: Boolean): String =
-        if (first && before.isNotEmpty() && !before.last().isWhitespace() &&
-            text.isNotEmpty() && !text.first().isWhitespace()
-        ) {
-            " $text"
-        } else {
-            text
-        }
+        if (first) withLeadingSpace(before, text) else text
 
     /**
      * Barre d'état pendant une dictée en maintenant le micro : les derniers

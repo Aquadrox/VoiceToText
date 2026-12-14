@@ -21,6 +21,40 @@ fn is_hallucination(sentence: &str) -> bool {
         || s.starts_with("merci d’avoir regardé")
 }
 
+/// Phrases anglaises (forme normalisée) que Whisper et Parakeet produisent
+/// seules sur un bruit ou une fin d'enregistrement, même en dictée française.
+const ENGLISH_FILLERS: &[&str] = &[
+    "yeah",
+    "yeah yeah",
+    "thank you",
+    "thank you very much",
+    "thank you so much",
+    "thanks for watching",
+    "thank you for watching",
+    "you",
+    "mm hmm",
+    "uh huh",
+];
+
+/// Retire les phrases anglaises de remplissage (« Yeah. », « Thank you. »)
+/// d'une transcription dans une autre langue : dictées seules, elles sont
+/// inventées par le modèle. Rien n'est retiré si `language` est l'anglais,
+/// ni au milieu d'une phrase (« Yeah, trop bien » reste).
+pub fn strip_foreign_fillers(text: &str, language: &str) -> String {
+    let language = language.trim().to_lowercase();
+    if language.is_empty() || language.starts_with("en") {
+        return text.to_owned();
+    }
+    let kept: Vec<&str> = split_sentences(text)
+        .into_iter()
+        .filter(|sentence| !ENGLISH_FILLERS.contains(&normalize_phrase(sentence).as_str()))
+        .collect();
+    if kept.len() == split_sentences(text).len() {
+        return text.to_owned();
+    }
+    kept.concat().trim().to_owned()
+}
+
 /// Forme comparable d'une phrase dictée : minuscules, sans accents ni
 /// ponctuation, espaces simples. « Ma signature ! » → « ma signature ».
 ///
@@ -461,6 +495,27 @@ mod tests {
             strip_hallucinations("Il fait beau. Merci d'avoir regardé cette vidéo !"),
             "Il fait beau."
         );
+    }
+
+    #[test]
+    fn removes_english_fillers_from_other_languages() {
+        assert_eq!(strip_foreign_fillers("Yeah.", "fr"), "");
+        assert_eq!(
+            strip_foreign_fillers("On se voit demain à 10 h. Yeah.", "fr"),
+            "On se voit demain à 10 h."
+        );
+        assert_eq!(
+            strip_foreign_fillers("C'est noté. Thank you. À plus.", "fr"),
+            "C'est noté. À plus."
+        );
+        // Dans une phrase, ou en dictée anglaise : gardé.
+        assert_eq!(
+            strip_foreign_fillers("Yeah, trop bien !", "fr"),
+            "Yeah, trop bien !"
+        );
+        assert_eq!(strip_foreign_fillers("Thank you.", "en"), "Thank you.");
+        // Texte inchangé à l'octet près quand rien n'est retiré.
+        assert_eq!(strip_foreign_fillers(" Bonjour ", "fr"), " Bonjour ");
     }
 
     #[test]

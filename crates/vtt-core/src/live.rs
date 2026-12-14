@@ -9,7 +9,7 @@
 
 use crate::audio;
 use crate::meeting::{Chunk, Chunker};
-use crate::pipeline::{AudioClip, RawDictation, SAMPLE_RATE, SILENCE_RMS};
+use crate::pipeline::{AudioClip, MIN_VOICED_MS, RawDictation, SAMPLE_RATE, SILENCE_RMS};
 use crate::text;
 
 /// Durée minimale d'une tranche en dictée longue : assez courte pour donner un
@@ -33,6 +33,10 @@ pub struct LiveSession {
     total_samples: u64,
     emitted_chunks: usize,
     asr_ms: u64,
+    /// Niveau de la voix mesuré sur les tranches gardées (0 : pas encore) :
+    /// une tranche suivante qui n'a presque rien à ce niveau (souffle,
+    /// toucher de l'écran pour arrêter) est jetée.
+    voice_level: f32,
 }
 
 impl Default for LiveSession {
@@ -54,6 +58,7 @@ impl LiveSession {
             total_samples: 0,
             emitted_chunks: 0,
             asr_ms: 0,
+            voice_level: 0.0,
         }
     }
 
@@ -68,11 +73,24 @@ impl LiveSession {
         self.emitted_chunks += chunks.len();
         chunks
             .into_iter()
-            .filter(|chunk| !is_silent_chunk(chunk))
+            .filter(|chunk| self.keep(chunk))
             .map(|chunk| AudioClip {
                 samples: chunk.samples,
             })
             .collect()
+    }
+
+    /// Tranche à transcrire : assez de voix, au niveau de celle de
+    /// l'utilisateur dès qu'il est connu. Met ce niveau à jour.
+    fn keep(&mut self, chunk: &Chunk) -> bool {
+        let reference = (self.voice_level > 0.0).then_some(self.voice_level);
+        let voiced = audio::detect_speech(&chunk.samples, SAMPLE_RATE, SILENCE_RMS, reference)
+            .is_some_and(|speech| speech.voiced_ms >= MIN_VOICED_MS);
+        if voiced {
+            let level = audio::speech_level(&chunk.samples, SAMPLE_RATE, SILENCE_RMS);
+            self.voice_level = self.voice_level.max(level);
+        }
+        voiced
     }
 
     /// Termine le flux et renvoie l'éventuelle dernière tranche non silencieuse
@@ -80,7 +98,7 @@ impl LiveSession {
     pub fn finish(&mut self) -> Option<AudioClip> {
         let chunk = self.chunker.finish()?;
         self.emitted_chunks += 1;
-        if is_silent_chunk(&chunk) {
+        if !self.keep(&chunk) {
             return None;
         }
         Some(AudioClip {
@@ -144,10 +162,6 @@ impl LiveSession {
             asr_ms: self.total_asr_ms(),
         }
     }
-}
-
-fn is_silent_chunk(chunk: &Chunk) -> bool {
-    audio::is_silent(&chunk.samples, SAMPLE_RATE, SILENCE_RMS)
 }
 
 /// Assemble les tranches brutes consécutives avec un espacement propre (pas de
@@ -293,6 +307,33 @@ mod tests {
         assert!(session.feed(&silence(10.0)).is_empty());
         assert!(session.emitted_chunks() >= 1);
         assert!(session.finish().is_none());
+    }
+
+    #[test]
+    fn noise_after_the_last_sentence_is_dropped() {
+        // Voix, pause, puis souffle à -26 dB et toucher de l'écran pour
+        // arrêter : la fin n'est pas transcrite (sinon « Merci. », « Yeah. »).
+        let mut session = LiveSession::new();
+        let mut audio = speech(4.0);
+        audio.extend(silence(0.5));
+        assert_eq!(session.feed(&audio).len(), 1);
+        let mut tail = tone(0.8, 0.0125);
+        tail.extend(silence(0.3));
+        tail.extend(tone(0.04, 0.6));
+        tail.extend(silence(0.2));
+        assert!(session.feed(&tail).is_empty());
+        assert!(session.finish().is_none());
+    }
+
+    #[test]
+    fn a_last_word_after_a_pause_is_kept() {
+        let mut session = LiveSession::new();
+        let mut audio = speech(4.0);
+        audio.extend(silence(0.5));
+        assert_eq!(session.feed(&audio).len(), 1);
+        // « Merci » bien dit, un peu moins fort que le reste.
+        session.feed(&tone(0.4, 0.1));
+        assert!(session.finish().is_some());
     }
 
     #[test]

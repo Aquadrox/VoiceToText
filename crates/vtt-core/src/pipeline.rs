@@ -22,6 +22,12 @@ const MIN_CLIP_MS: u64 = 300;
 /// Niveau RMS sous lequel un enregistrement est considéré comme du silence (~ -46 dBFS).
 pub(crate) const SILENCE_RMS: f32 = 0.005;
 
+/// En dessous de cette durée de voix, l'enregistrement n'est qu'un bruit
+/// (toucher de l'écran ou du micro, souffle, déclic) : jeté sans appeler
+/// l'ASR, qui y inventerait « Merci. » ou « Yeah. ». Un « oui » bref en fait
+/// davantage.
+pub(crate) const MIN_VOICED_MS: u64 = 150;
+
 /// Audio mono 16 kHz, échantillons f32 dans [-1, 1].
 #[derive(Debug, Clone, Default)]
 pub struct AudioClip {
@@ -494,6 +500,13 @@ impl Pipeline {
         self.translation_engine = engine;
     }
 
+    /// Langue dictée (code ISO, `asr.language`) : source de la traduction
+    /// locale et filtre des phrases anglaises inventées par le modèle.
+    pub fn with_source_language(mut self, language: impl Into<String>) -> Self {
+        self.set_source_language(language);
+        self
+    }
+
     pub fn set_source_language(&mut self, language: impl Into<String>) {
         let lang = language.into();
         if !lang.trim().is_empty() {
@@ -622,10 +635,28 @@ impl Pipeline {
             return Ok(None);
         }
         let prepared = self.prepare_clip(clip);
-        if audio::is_silent(&prepared.samples, SAMPLE_RATE, SILENCE_RMS) {
+        let Some(speech) = audio::detect_speech(&prepared.samples, SAMPLE_RATE, SILENCE_RMS, None)
+        else {
             log::info!("ignoré : silence ({} ms)", prepared.duration_ms());
             return Ok(None);
+        };
+        if speech.voiced_ms < MIN_VOICED_MS {
+            log::info!(
+                "ignoré : bruit sans parole ({} ms de voix sur {} ms)",
+                speech.voiced_ms,
+                prepared.duration_ms()
+            );
+            return Ok(None);
         }
+        // Silence de début et de fin coupé : sur un long silence final,
+        // Whisper ajoute volontiers « Merci. » après la dernière phrase.
+        let prepared = if speech.start > 0 || speech.end < prepared.samples.len() {
+            std::borrow::Cow::Owned(AudioClip {
+                samples: prepared.samples[speech.start..speech.end].to_vec(),
+            })
+        } else {
+            prepared
+        };
 
         let started = Instant::now();
         let transcribed = if hints.is_empty() {
@@ -636,7 +667,10 @@ impl Pipeline {
         let asr_ms = started.elapsed().as_millis();
         self.last_asr_ms
             .store(u64::try_from(asr_ms).unwrap_or(u64::MAX), Ordering::Relaxed);
-        let raw = text::strip_hallucinations(&transcribed);
+        let raw = text::strip_foreign_fillers(
+            &text::strip_hallucinations(&transcribed),
+            &self.source_language,
+        );
         if raw.is_empty() {
             log::info!(
                 "ignoré : transcription vide après filtrage ({} caractères écartés, ASR {asr_ms} ms)",
@@ -1288,6 +1322,59 @@ mod tests {
             Outcome::Skipped
         );
         assert!(sink.0.lock().unwrap().is_empty());
+    }
+
+    /// Garde la longueur du clip reçu par l'ASR.
+    struct LengthAsr(Arc<Mutex<usize>>);
+    impl Transcriber for LengthAsr {
+        fn transcribe(&self, clip: &AudioClip) -> Result<String, Error> {
+            *self.0.lock().unwrap() = clip.samples.len();
+            Ok("Bonjour.".to_owned())
+        }
+    }
+
+    #[test]
+    fn a_tap_alone_is_skipped() {
+        let (p, sink) = pipeline("Merci.", None);
+        let mut samples = vec![0.0; SAMPLE_RATE as usize];
+        samples[8_000..8_640].fill(0.6);
+        assert_eq!(
+            p.run(&AudioClip { samples }, &no_target()).unwrap(),
+            Outcome::Skipped
+        );
+        assert!(sink.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn trailing_silence_is_not_sent_to_the_asr() {
+        let len = Arc::new(Mutex::new(0));
+        let p = Pipeline::new(
+            Box::new(LengthAsr(len.clone())),
+            None,
+            Box::new(Recorder::default()),
+        );
+        // 1 s de voix puis 3 s de silence : 1,3 s environ transcrites.
+        let mut samples = clip_ms(1000).samples;
+        samples.extend(vec![0.0; 3 * SAMPLE_RATE as usize]);
+        p.run(&AudioClip { samples }, &no_target()).unwrap();
+        let sent = *len.lock().unwrap();
+        assert!((20_000..=21_500).contains(&sent), "{sent} échantillons");
+    }
+
+    #[test]
+    fn english_filler_alone_is_skipped_in_french() {
+        let (p, sink) = pipeline("Yeah.", None);
+        assert_eq!(
+            p.run(&clip_ms(1000), &no_target()).unwrap(),
+            Outcome::Skipped
+        );
+        assert!(sink.0.lock().unwrap().is_empty());
+        let (p, _) = pipeline("Yeah.", None);
+        let p = p.with_source_language("en");
+        assert!(matches!(
+            p.run(&clip_ms(1000), &no_target()).unwrap(),
+            Outcome::Inserted { .. }
+        ));
     }
 
     #[test]

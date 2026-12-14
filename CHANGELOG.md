@@ -8,6 +8,11 @@ Règles (vérifiées par la CI, `.github/scripts/changelog.py check`) :
 - une ligne `- ` par changement, en mots d'utilisateur (texte simple : la mise en forme n'est pas affichée) ;
 - `[PC]` ou `[Android]` en tête d'un changement propre à une plateforme ; sans préfixe, il est montré sur les deux.
 
+## 0.50.1 — 2026-12-14
+
+- Fin des mots inventés en fin de dictée (« Merci. », « Yeah. », « Thank you. ») : le bruit qui suit la dernière phrase (toucher de l'écran pour arrêter, souffle, déclic) et le silence final ne sont plus transcrits.
+- [Android] Plus d'espace ajoutée au début d'un champ vide, notamment dans les pages web et les messageries ; pas d'espace non plus après une apostrophe ou une parenthèse ouvrante.
+
 ## 0.50.0 — 2026-11-28
 
 - Vocabulaire universel et corrections phonétiques / floues : votre dictionnaire personnel s'applique désormais directement après la transcription (dictées, insertion au fil de la dictée et réunions) afin que Parakeet, Vosk et le mode sans LLM (ainsi que les styles en texte brut) profitent de la même précision sur les noms propres, sigles et jargon, avec garde contre les faux positifs sur les mots courants.
