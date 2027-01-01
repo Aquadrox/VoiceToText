@@ -1,4 +1,4 @@
-//! Export Markdown/texte, contexte des questions LLM et plages d'extraits
+//! Export Markdown, texte et sous-titres, contexte des questions LLM et plages d'extraits
 //! audio pour les réunions PC.
 
 use vtt_core::meeting::{self, ExportOptions, MeetingRecord};
@@ -31,6 +31,74 @@ pub(super) fn meeting_date(record: &MeetingRecord) -> String {
 pub(super) fn markdown(record: &MeetingRecord) -> String {
     let date = meeting_date(record);
     meeting::export_meeting_text(record, "markdown", &date, DESKTOP_EXPORT).unwrap_or_default()
+}
+
+/// Le format détermine ensemble le filtre, l'extension et le contenu du fichier.
+pub(super) fn meeting_file(
+    record: &MeetingRecord,
+    format: &str,
+) -> Result<(&'static str, &'static str, String), String> {
+    match format {
+        "md" => Ok(("Markdown", "md", markdown(record))),
+        "srt" => Ok(("SubRip", "srt", subtitles(record, false)?)),
+        "vtt" => Ok(("WebVTT", "vtt", subtitles(record, true)?)),
+        _ => Err("Format d’export inconnu.".into()),
+    }
+}
+
+fn subtitle_time(ms: u64, separator: char) -> String {
+    format!(
+        "{:02}:{:02}:{:02}{separator}{:03}",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1_000 % 60,
+        ms % 1_000
+    )
+}
+
+/// Une entrée par segment : regrouper les répliques ferait perdre les heures
+/// de fin et les chevauchements entre les deux pistes.
+fn subtitles(record: &MeetingRecord, webvtt: bool) -> Result<String, String> {
+    use std::fmt::Write;
+
+    let mut segments = record.segments();
+    meeting::sort_segments(&mut segments);
+    let names = record.names();
+    let mut output = String::from(if webvtt { "WEBVTT\n\n" } else { "" });
+    let separator = if webvtt { '.' } else { ',' };
+    let mut count = 0;
+    for segment in segments {
+        if segment.end_ms <= segment.start_ms || segment.text.trim().is_empty() {
+            continue;
+        }
+        count += 1;
+        if !webvtt {
+            writeln!(output, "{count}").unwrap();
+        }
+        let start = subtitle_time(segment.start_ms, separator);
+        let end = subtitle_time(segment.end_ms, separator);
+        writeln!(output, "{start} --> {end}").unwrap();
+
+        let mut text = segment.text;
+        if record.system || segment.speaker.is_some() {
+            let name = meeting::speaker_label(segment.track, segment.speaker, &names);
+            text = format!("{name} : {text}");
+        }
+        // Une ligne vide termine le bloc. Seul WebVTT impose les entités :
+        // des lecteurs SRT comme FFmpeg affichent littéralement « &amp; ».
+        let mut line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if webvtt {
+            line = line
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+        }
+        writeln!(output, "{line}\n").unwrap();
+    }
+    if count == 0 {
+        return Err("Aucun passage horodaté à exporter.".into());
+    }
+    Ok(output)
 }
 
 pub(super) fn report_html(

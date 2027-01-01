@@ -285,7 +285,7 @@ Enregistrer un appel (Teams, Zoom, Meet, Discord…) et en tirer la transcriptio
 
 **Écho** (appel sur haut-parleurs, le micro réentend les autres) : les passages du micro qui ne font que suivre le son du PC sont écartés avant transcription, puis les répliques « Moi » qui répètent mot pour mot ce que « Eux » venaient de dire sont masquées. Au casque, rien n'est écarté. Désactivable.
 
-Page **Réunions** : liste, transcription horodatée Moi / Eux (en direct pendant l'enregistrement), compte rendu (dans la langue de la réunion ou traduit : anglais, espagnol…), renommer, **Copier** (Markdown), **Exporter (.md)**, **Supprimer**.
+Page **Réunions** : liste, transcription horodatée Moi / Eux (en direct pendant l'enregistrement), compte rendu (dans la langue de la réunion ou traduit : anglais, espagnol…), renommer, **Copier** (Markdown), **Exporter** (Markdown .md ou sous-titres horodatés .srt / .vtt), **Supprimer**.
 
 **Audio de la réunion**, au choix (**Réglages → Réunions**) :
 

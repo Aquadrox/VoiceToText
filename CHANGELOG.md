@@ -8,6 +8,10 @@ Règles (vérifiées par la CI, `.github/scripts/changelog.py check`) :
 - une ligne `- ` par changement, en mots d'utilisateur (texte simple : la mise en forme n'est pas affichée) ;
 - `[PC]` ou `[Android]` en tête d'un changement propre à une plateforme ; sans préfixe, il est montré sur les deux.
 
+## 0.51.0 — 2027-01-02
+
+- [PC] Dans Réunions, choisissez le format SRT ou WebVTT pour exporter les sous-titres sans retranscrire l’audio.
+
 ## 0.50.1 — 2026-12-14
 
 - Fin des mots inventés en fin de dictée (« Merci. », « Yeah. », « Thank you. ») : le bruit qui suit la dernière phrase (toucher de l'écran pour arrêter, souffle, déclic) et le silence final ne sont plus transcrits.

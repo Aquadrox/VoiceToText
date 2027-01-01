@@ -18,7 +18,7 @@ use vtt_core::semantic::{self, MatchKind};
 use vtt_core::voicebook::{VoiceEntryView, VoiceRecognition};
 
 use super::export::{
-    build_ask_context_semantic, clip_sample_range, file_name, markdown, report_html,
+    build_ask_context_semantic, clip_sample_range, file_name, meeting_file, report_html,
     select_copy_text,
 };
 use super::storage::voice_source;
@@ -812,20 +812,22 @@ pub fn export_meeting(
     app: AppHandle,
     meetings: State<'_, MeetingsState>,
     id: String,
+    format: Option<String>,
 ) -> Result<Option<String>, String> {
     let (record, _) = meetings.load(&id)?;
+    let (label, extension, content) = meeting_file(&record, format.as_deref().unwrap_or("md"))?;
     let Some(path) = app
         .dialog()
         .file()
         .set_title("Exporter la réunion")
-        .add_filter("Markdown", &["md"])
-        .set_file_name(file_name(&record.title, "md"))
+        .add_filter(label, &[extension])
+        .set_file_name(file_name(&record.title, extension))
         .blocking_save_file()
     else {
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    fs::write(&path, markdown(&record)).map_err(|e| format!("{}: {e}", path.display()))?;
+    fs::write(&path, content).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 

@@ -671,7 +671,7 @@ $("meeting-copy").addEventListener("click", () =>
 
 $("meeting-export").addEventListener("click", () =>
   meetingAction($("meeting-export"), async () => {
-    const path = await invoke("export_meeting", { id: selectedMeeting });
+    const path = await invoke("export_meeting", { id: selectedMeeting, format: $("meeting-format").value });
     if (path) showMeetingResult(`✓ Exporté : ${path}`);
   }),
 );

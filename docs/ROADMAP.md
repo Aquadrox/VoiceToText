@@ -651,6 +651,10 @@ Pistes prioritaires retenues pour améliorer la fiabilité, la qualité audio et
 - ⬜ **Modèles ASR locaux spécialisés français et veille *open-weights*** : proposer dans le catalogue des variantes optimisées pour le français (ex. `whisper-large-v3-french-distil` au format GGUF vérifié SHA-256), et suivre la maturité GGUF/ONNX des nouveaux modèles multilingues *open-weights* (ex. `Qwen3-ASR 1.7B`) pour un ajout éventuel au catalogue local
 - ⬜ *(Voir aussi au backlog ci-dessous : bascule rapide / détection automatique de langue FR ↔ EN, délégation ASR Android → PC sur le Wi-Fi local, ASR cloud en option type Voxtral / Groq)*
 
+### Réunions — sous-titres (#83, PC) ✅
+
+- Export local des segments horodatés en SubRip (.srt) et WebVTT (.vtt), en plus du Markdown. Aucun nouvel appel au moteur de transcription.
+
 ## Backlog (plus tard)
 
 - Installeur signé (certificat de signature de code) : plus d'avertissement SmartScreen. Reporté tant que l'application n'a pas d'utilisateurs : les certificats sont payants, et SignPath Foundation (gratuit) exige un logiciel déjà diffusé et utilisé. Avertissement non bloquant en attendant (« Informations complémentaires » → « Exécuter quand même »).
@@ -661,7 +665,7 @@ Pistes prioritaires retenues pour améliorer la fiabilité, la qualité audio et
 - Nettoyage LLM local intégré (petit modèle GGUF embarqué / téléchargeable en un clic via `llama.cpp`, sans installer Ollama).
 - ASR cloud en option (Groq Whisper, Mistral Voxtral, OpenAI) via le trait `Transcriber` existant, désactivé par défaut.
 - Délégation de transcription Android → PC sur le réseau local (enregistrer sur le téléphone, transcrire/diariser sur le GPU du PC).
-- Correction manuelle de la transcription d'une réunion (avec proposition d'ajout au dictionnaire) et export sous-titres (`.srt` / `.vtt`).
+- Correction manuelle de la transcription d'une réunion (avec proposition d'ajout au dictionnaire).
 - Snippets dynamiques (variables `{date}`, `{heure}`, `{presse-papier}`, `{selection}` et gabarits LLM).
 - Capture commentée : export structuré (Markdown + images séparées, ou bundle prêt pour GitHub / Jira / Linear).
 - Décalage de parité PC / Android et validations terrain en attente : non prioritaires, traités au fil de l'eau selon le besoin.

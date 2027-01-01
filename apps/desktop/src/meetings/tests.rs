@@ -94,6 +94,8 @@ fn speakers_replace_the_other_track_label() {
         speaker: 0,
     }];
     record.speaker_names = vec!["Paul".into()];
+    let (_, _, vtt) = super::export::meeting_file(&record, "vtt").unwrap();
+    assert!(vtt.contains("Paul : Salut."));
     assert!(markdown(&record).contains("**Paul** [00:02] : Salut."));
     assert!(markdown(&record).contains("**Moi** [00:00] : Bonjour."));
     let json = serde_json::to_string(&record).unwrap();
@@ -351,4 +353,38 @@ fn search_records_includes_report_and_transcript_hits() {
     let standalone = report_html(&rec, false, false, None).unwrap();
     assert!(!standalone.contains("data-mode=\"app\""));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn subtitle_exports_keep_overlaps_order_and_milliseconds() {
+    let mut r = record();
+    r.segments.reverse();
+    r.segments[0].end_ms = 3_600_012;
+    let (_, ext, srt) = super::export::meeting_file(&r, "srt").unwrap();
+    assert_eq!(ext, "srt");
+    assert_eq!(
+        srt,
+        "1\n00:00:00,000 --> 00:00:07,000\nMoi : Bonjour.\n\n2\n00:00:02,000 --> 01:00:00,012\nEux : Salut.\n\n"
+    );
+    let (_, _, md) = super::export::meeting_file(&r, "md").unwrap();
+    assert_eq!(md, markdown(&r));
+    assert!(super::export::meeting_file(&r, "pdf").is_err());
+}
+
+#[test]
+fn webvtt_keeps_text_literal_and_ignores_unusable_segments() {
+    let mut r = record();
+    r.segments[0].end_ms = 0;
+    r.segments[1].text = "Un & deux\r\n\n--> <b>été</b>".into();
+    let (_, ext, vtt) = super::export::meeting_file(&r, "vtt").unwrap();
+    assert_eq!(ext, "vtt");
+    assert_eq!(
+        vtt,
+        "WEBVTT\n\n00:00:02.000 --> 00:00:09.500\nEux : Un &amp; deux --&gt; &lt;b&gt;été&lt;/b&gt;\n\n"
+    );
+    let (_, _, srt) = super::export::meeting_file(&r, "srt").unwrap();
+    assert!(srt.contains("Un & deux -->"));
+    r.segments[1].text = "  ".into();
+    assert!(super::export::meeting_file(&r, "srt").is_err());
+    assert!(super::export::meeting_file(&r, "vtt").is_err());
 }
