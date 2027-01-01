@@ -189,7 +189,12 @@
                 <button id="meeting-summarize" class="primary">Rédiger le compte rendu</button>
                 <select id="meeting-summary-language" class="compact" aria-label="Langue du compte rendu et du rapport"></select>
                 <button id="meeting-copy">Copier</button>
-                <button id="meeting-export">Exporter (.md)</button>
+                <select id="meeting-format" class="compact" aria-label="Format d’export de la réunion">
+                  <option value="md">Markdown (.md)</option>
+                  <option value="srt">Sous-titres (.srt)</option>
+                  <option value="vtt">WebVTT (.vtt)</option>
+                </select>
+                <button id="meeting-export">Exporter</button>
                 <button id="meeting-audio-me" hidden>Audio « Moi » (.wav)</button>
                 <button id="meeting-audio-them" hidden>Audio « Eux » (.wav)</button>
                 <button id="meeting-retranscribe" hidden>Transcrire à nouveau</button>

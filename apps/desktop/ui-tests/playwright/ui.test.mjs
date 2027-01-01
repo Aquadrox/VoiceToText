@@ -146,6 +146,26 @@ describe("Interface PC VoiceToText (Playwright)", () => {
     }
   });
 
+  it("exporte la réunion en Markdown par défaut, en SRT ou en WebVTT", async () => {
+    const { context, page, errors } = await openUiPage(browser, server.baseUrl, {
+      hash: "#reunions",
+    });
+    try {
+      await page.waitForSelector("#meeting-detail:not([hidden])");
+      for (const format of ["md", "srt", "vtt"]) {
+        if (format !== "md") await page.locator("#meeting-format").selectOption(format);
+        await page.locator("#meeting-export").click();
+        const args = await page.evaluate(() =>
+          window.__VTT_CALLS__.filter((c) => c.cmd === "export_meeting").at(-1)?.args,
+        );
+        assert.deepEqual(args, { id: "m-1", format });
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  });
+
   it("affiche la page Réunions, l'onglet Rapport complet (iframe + window.VTT) et la recherche globale", async () => {
     const { context, page, errors } = await openUiPage(browser, server.baseUrl, {
       colorScheme: "light",
